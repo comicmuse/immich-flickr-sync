@@ -32,8 +32,8 @@ def make_config(prefix="[F]", extra_tags=None, sync_immich_tags=True,
     )
 
 
-def make_album(id="a1", name="[F] Paris"):
-    return Album(id=id, albumName=name, assetCount=1, updatedAt="2026-01-01T00:00:00Z")
+def make_album(id="a1", name="[F] Paris", asset_count=1):
+    return Album(id=id, albumName=name, assetCount=asset_count, updatedAt="2026-01-01T00:00:00Z")
 
 
 def make_asset(id="asset-1", favourite=True, type_="IMAGE",
@@ -64,9 +64,9 @@ def make_mocks(tmp_path, state_data=None):
 def test_album_prefix_filtering(tmp_path):
     immich, flickr, state = make_mocks(tmp_path)
     immich.get_albums.return_value = [
-        make_album("a1", "[F] Paris"),
-        make_album("a2", "No prefix"),
-        make_album("a3", "[F] London"),
+        make_album("a1", "[F] Paris", asset_count=0),
+        make_album("a2", "No prefix", asset_count=0),
+        make_album("a3", "[F] London", asset_count=0),
     ]
     immich.get_album_assets.return_value = []
 
@@ -289,7 +289,7 @@ def test_flickr_photoset_prefix_applied(tmp_path):
 def test_album_filter_by_name(tmp_path):
     immich, flickr, state = make_mocks(tmp_path)
     immich.get_albums.return_value = [
-        make_album("a1", "[F] Paris"),
+        make_album("a1", "[F] Paris", asset_count=0),
         make_album("a2", "[F] London"),
     ]
     immich.get_album_assets.return_value = []
@@ -299,3 +299,11 @@ def test_album_filter_by_name(tmp_path):
 
     assert immich.get_album_assets.call_count == 1
     immich.get_album_assets.assert_called_with("a1")
+
+
+def test_missing_album_photos_raises(tmp_path):
+    immich, flickr, state = make_mocks(tmp_path)
+    immich.get_albums.return_value = [make_album(asset_count=19)]
+    immich.get_album_assets.return_value = []
+    with pytest.raises(RuntimeError, match="19 photos"):
+        run_sync(make_config(), immich, flickr, state, tmp_path)

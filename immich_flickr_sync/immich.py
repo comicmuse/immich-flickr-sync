@@ -58,12 +58,15 @@ class ImmichClient:
         self._session = requests.Session()
         self._session.headers["x-api-key"] = api_key
 
-    def _get(self, path: str, **kwargs) -> requests.Response:
-        resp = self._session.get(f"{self._base}{path}", **kwargs)
+    def _request(self, method: str, path: str, **kwargs) -> requests.Response:
+        resp = self._session.request(method, f"{self._base}{path}", **kwargs)
         if resp.status_code in (401, 403):
             raise PermissionError(f"Immich auth failed ({resp.status_code}): {path}")
         resp.raise_for_status()
         return resp
+
+    def _get(self, path: str, **kwargs) -> requests.Response:
+        return self._request("GET", path, **kwargs)
 
     def get_albums(self) -> list[Album]:
         data = self._get("/albums").json()
@@ -78,8 +81,14 @@ class ImmichClient:
         ]
 
     def get_album_assets(self, album_id: str) -> list[Asset]:
-        data = self._get(f"/albums/{album_id}").json()
-        return [_parse_asset(a) for a in data.get("assets", [])]
+        assets: list[Asset] = []
+        page: str | int | None = 1
+        while page:
+            body = {"albumIds": [album_id], "size": 1000, "page": int(page)}
+            found = self._request("POST", "/search/metadata", json=body).json()["assets"]
+            assets += [_parse_asset(a) for a in found["items"]]
+            page = found["nextPage"]
+        return assets
 
     def get_asset_detail(self, asset_id: str) -> Asset:
         data = self._get(f"/assets/{asset_id}").json()

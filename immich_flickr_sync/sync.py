@@ -67,6 +67,10 @@ def run_sync(
             continue
 
         assets = immich.get_album_assets(album.id)
+        if album.assetCount and not assets:
+            raise RuntimeError(
+                f"Immich returned none of the {album.assetCount} photos in '{album.albumName}'"
+            )
         candidates = [a for a in assets if a.isFavorite and a.type == "IMAGE"]
 
         uploaded = 0

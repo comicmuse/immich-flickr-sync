@@ -1,3 +1,4 @@
+import json
 import responses as rsps_lib
 import pytest
 from pathlib import Path
@@ -24,41 +25,50 @@ def test_get_albums_returns_list():
     assert albums[0].albumName == "[F] Paris"
 
 
+def _search_page(items, next_page=None):
+    return {"albums": {"items": []}, "assets": {"items": items, "nextPage": next_page}}
+
+
+def _raw_asset(id, favourite=True):
+    return {
+        "id": id,
+        "originalFileName": f"{id}.jpg",
+        "isFavorite": favourite,
+        "type": "IMAGE",
+        "fileCreatedAt": "2026-03-01T12:00:00Z",
+    }
+
+
 @rsps_lib.activate
-def test_get_album_assets_returns_assets():
+def test_get_album_assets_searches_by_album():
     rsps_lib.add(
-        rsps_lib.GET,
-        f"{BASE}/albums/a1",
-        json={
-            "id": "a1",
-            "albumName": "[F] Paris",
-            "assets": [
-                {
-                    "id": "asset-1",
-                    "originalFileName": "IMG_001.jpg",
-                    "isFavorite": True,
-                    "type": "IMAGE",
-                    "fileCreatedAt": "2026-03-01T12:00:00Z",
-                    "exifInfo": None,
-                },
-                {
-                    "id": "asset-2",
-                    "originalFileName": "IMG_002.jpg",
-                    "isFavorite": False,
-                    "type": "IMAGE",
-                    "fileCreatedAt": "2026-03-02T12:00:00Z",
-                    "exifInfo": None,
-                },
-            ],
-        },
+        rsps_lib.POST,
+        f"{BASE}/search/metadata",
+        json=_search_page([_raw_asset("asset-1"), _raw_asset("asset-2", favourite=False)]),
     )
     client = ImmichClient(base_url="http://immich.example.com", api_key="key")
     assets = client.get_album_assets("a1")
-    assert len(assets) == 2
-    assert assets[0].id == "asset-1"
-    assert assets[0].isFavorite is True
-    assert assets[0].tags == []
-    assert assets[0].people == []
+    assert [a.id for a in assets] == ["asset-1", "asset-2"]
+    assert [a.isFavorite for a in assets] == [True, False]
+    assert json.loads(rsps_lib.calls[0].request.body)["albumIds"] == ["a1"]
+
+
+@rsps_lib.activate
+def test_get_album_assets_follows_pages():
+    rsps_lib.add(rsps_lib.POST, f"{BASE}/search/metadata", json=_search_page([_raw_asset("asset-1")], "2"))
+    rsps_lib.add(rsps_lib.POST, f"{BASE}/search/metadata", json=_search_page([_raw_asset("asset-2")]))
+    client = ImmichClient(base_url="http://immich.example.com", api_key="key")
+    assets = client.get_album_assets("a1")
+    assert [a.id for a in assets] == ["asset-1", "asset-2"]
+    assert [json.loads(c.request.body)["page"] for c in rsps_lib.calls] == [1, 2]
+
+
+@rsps_lib.activate
+def test_get_album_assets_403_raises():
+    rsps_lib.add(rsps_lib.POST, f"{BASE}/search/metadata", status=403)
+    client = ImmichClient(base_url="http://immich.example.com", api_key="key")
+    with pytest.raises(PermissionError):
+        client.get_album_assets("a1")
 
 
 @rsps_lib.activate
